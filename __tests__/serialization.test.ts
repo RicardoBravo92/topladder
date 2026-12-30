@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   toPlayerDto,
+  toPublicPlayerDto,
   toUserGroupDto,
   toMatchDto,
   toReunionSummaryDto,
@@ -31,8 +32,21 @@ describe('toPlayerDto', () => {
   });
 });
 
+describe('toPublicPlayerDto', () => {
+  it('strips clerkId and email from public player payloads', () => {
+    const player = toPublicPlayerDto(playerDoc());
+    expect(player).toEqual({
+      _id: ID,
+      username: 'john_doe',
+      photo: 'https://example.com/photo.jpg',
+    });
+    expect(player.clerkId).toBeUndefined();
+    expect(player.email).toBeUndefined();
+  });
+});
+
 describe('toUserGroupDto', () => {
-  it('maps a group with members', () => {
+  it('maps a group with public members only', () => {
     const group = toUserGroupDto({
       _id: { toString: () => ID },
       name: 'John & Jane',
@@ -41,6 +55,8 @@ describe('toUserGroupDto', () => {
     expect(group._id).toBe(ID);
     expect(group.name).toBe('John & Jane');
     expect(group.members[0].username).toBe('john_doe');
+    expect(group.members[0].email).toBeUndefined();
+    expect(group.members[0].clerkId).toBeUndefined();
   });
 });
 

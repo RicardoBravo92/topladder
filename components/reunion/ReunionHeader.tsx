@@ -14,10 +14,23 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Users, UserPlus, DoorOpen, UserCheck, QrCode } from 'lucide-react';
+import {
+  Users,
+  UserPlus,
+  DoorOpen,
+  UserCheck,
+  QrCode,
+  Copy,
+  Link2,
+  Trophy,
+  Crown,
+  Lock,
+  Unlock,
+} from 'lucide-react';
 import QRCode from 'react-qr-code';
 import { useConfirm } from '@/hooks/use-confirm';
-import { leaveReunion } from '@/lib/actions/reunion.actions';
+import { leaveReunion, setReunionActive } from '@/lib/actions/reunion.actions';
+import { getReunionStats } from '@/lib/actions/game.actions';
 import {
   getFriends,
   sendFriendRequestById,
@@ -26,6 +39,7 @@ import {
   getPendingRequests,
   respondToFriendRequest,
 } from '@/lib/actions/friend.actions';
+import type { ReunionStatsDto } from '@/lib/types';
 import type { Player, FriendRequest, ReunionData } from './types';
 
 interface ReunionHeaderProps {
@@ -34,6 +48,7 @@ interface ReunionHeaderProps {
   bench: ReunionData['bench'];
   groups: ReunionData['groups'];
   playerIdsKey: string;
+  refresh: () => void;
 }
 
 export function ReunionHeader({
@@ -42,10 +57,12 @@ export function ReunionHeader({
   bench,
   groups,
   playerIdsKey,
+  refresh,
 }: ReunionHeaderProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const confirm = useConfirm();
+  const isAdmin = reunion.admin._id === currentUser._id;
 
   const [friends, setFriends] = useState<Player[]>([]);
   const [pendingFriendRequests, setPendingFriendRequests] = useState<FriendRequest[]>([]);
@@ -54,6 +71,9 @@ export function ReunionHeader({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [stats, setStats] = useState<ReunionStatsDto | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   useEffect(() => {
     const loadSocial = async () => {
@@ -146,6 +166,62 @@ export function ReunionHeader({
     });
   };
 
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(reunion.code);
+      toast.success('Code copied!');
+    } catch {
+      toast.error('Failed to copy code');
+    }
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      const url = `${window.location.origin}/?code=${reunion.code}`;
+      await navigator.clipboard.writeText(url);
+      toast.success('Invite link copied!');
+    } catch {
+      toast.error('Failed to copy link');
+    }
+  };
+
+  const handleOpenStats = async (open: boolean) => {
+    setStatsOpen(open);
+    if (!open) return;
+    setStatsLoading(true);
+    try {
+      const result = await getReunionStats(reunion._id);
+      setStats(result);
+    } catch {
+      toast.error('Failed to load match history');
+    } finally {
+      setStatsLoading(false);
+    }
+  };
+
+  const handleToggleActive = async () => {
+    const nextActive = !reunion.isActive;
+    const ok = await confirm({
+      title: nextActive ? 'Reopen Reunion' : 'Close Reunion',
+      description: nextActive
+        ? 'Reopen this reunion so players can join again?'
+        : 'Close this reunion? Players will not be able to join using the code.',
+      confirmText: nextActive ? 'Reopen' : 'Close',
+      destructive: !nextActive,
+    });
+    if (!ok) return;
+    startTransition(async () => {
+      try {
+        await setReunionActive(reunion._id, nextActive);
+        toast.success(nextActive ? 'Reunion reopened' : 'Reunion closed');
+        refresh();
+      } catch (error: unknown) {
+        const err = error as Error;
+        toast.error(err.message);
+      }
+    });
+  };
+
   return (
     <header className='flex flex-col md:flex-row justify-between items-center md:items-start gap-4 border-b border-border/50 pb-6'>
       <div className="flex flex-col items-center md:items-start w-full md:w-auto">
@@ -153,9 +229,27 @@ export function ReunionHeader({
           {reunion.name}
         </h1>
         <div className='flex flex-wrap items-center justify-center md:justify-start gap-2 mt-2'>
-          <Badge variant='outline' className='text-muted-foreground'>
+          <Badge variant='outline' className='text-muted-foreground font-mono'>
             Code: {reunion.code}
           </Badge>
+          <Button
+            size='sm'
+            variant='outline'
+            className='h-6 text-xs gap-1 border-primary/20 hover:bg-primary/10 cursor-pointer'
+            onClick={handleCopyCode}
+            title='Copy code'
+          >
+            <Copy className='h-3 w-3' /> Copy
+          </Button>
+          <Button
+            size='sm'
+            variant='outline'
+            className='h-6 text-xs gap-1 border-primary/20 hover:bg-primary/10 cursor-pointer'
+            onClick={handleCopyLink}
+            title='Copy invite link'
+          >
+            <Link2 className='h-3 w-3' /> Link
+          </Button>
           <Dialog open={qrOpen} onOpenChange={setQrOpen}>
             <DialogTrigger asChild>
               <Button size="sm" variant="outline" className="h-6 text-xs gap-1 border-primary/20 hover:bg-primary/10 cursor-pointer">
@@ -179,8 +273,98 @@ export function ReunionHeader({
             </DialogContent>
           </Dialog>
           <Badge variant='secondary'>
-            {reunion.isActive ? 'Active' : 'Finished'}
+            {reunion.isActive ? 'Active' : 'Closed'}
           </Badge>
+          {isAdmin && (
+            <Badge variant='outline' className='gap-1 border-amber-500/40 text-amber-500'>
+              <Crown className='h-3 w-3' /> Admin
+            </Badge>
+          )}
+          <Dialog open={statsOpen} onOpenChange={handleOpenStats}>
+            <DialogTrigger asChild>
+              <Button
+                size='sm'
+                variant='outline'
+                className='h-6 text-xs gap-1 border-primary/20 hover:bg-primary/10 cursor-pointer'
+              >
+                <Trophy className='h-3 w-3' /> Stats
+              </Button>
+            </DialogTrigger>
+            <DialogContent className='max-w-md'>
+              <DialogHeader>
+                <DialogTitle>Leaderboard & History</DialogTitle>
+              </DialogHeader>
+              {statsLoading ? (
+                <p className='text-sm text-muted-foreground text-center py-6'>
+                  Loading stats...
+                </p>
+              ) : (
+                <div className='space-y-6 pt-2'>
+                  <div className='space-y-2'>
+                    <h4 className='text-xs font-bold text-muted-foreground uppercase tracking-wider'>
+                      Leaderboard
+                    </h4>
+                    {stats && stats.leaderboard.length > 0 ? (
+                      <div className='space-y-1.5'>
+                        {stats.leaderboard.map((entry, idx) => (
+                          <div
+                            key={entry.groupId}
+                            className='flex items-center justify-between p-2 rounded-lg bg-secondary/20'
+                          >
+                            <div className='flex items-center gap-2'>
+                              <span className='text-xs font-bold text-primary w-5'>
+                                #{idx + 1}
+                              </span>
+                              <span className='text-sm font-medium'>
+                                {entry.name}
+                              </span>
+                            </div>
+                            <span className='text-xs text-muted-foreground font-mono'>
+                              {entry.wins}W - {entry.losses}L
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className='text-xs text-muted-foreground py-2'>
+                        No finished matches yet.
+                      </p>
+                    )}
+                  </div>
+                  <div className='space-y-2'>
+                    <h4 className='text-xs font-bold text-muted-foreground uppercase tracking-wider'>
+                      Recent Matches
+                    </h4>
+                    <ScrollArea className='h-[180px] rounded-lg border border-border/50 p-2'>
+                      {stats && stats.history.length > 0 ? (
+                        <div className='space-y-2'>
+                          {stats.history.map((m) => (
+                            <div
+                              key={m._id}
+                              className='p-2 rounded-lg bg-card border border-border/40 text-xs flex items-center justify-between gap-2'
+                            >
+                              <span className='truncate'>
+                                {m.groupAName} vs {m.groupBName}
+                              </span>
+                              {m.winnerName && (
+                                <Badge variant='secondary' className='shrink-0'>
+                                  {m.winnerName}
+                                </Badge>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className='text-xs text-muted-foreground text-center py-6'>
+                          No match history yet.
+                        </p>
+                      )}
+                    </ScrollArea>
+                  </div>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
 
           <Dialog open={socialOpen} onOpenChange={setSocialOpen}>
             <DialogTrigger asChild>
@@ -372,6 +556,26 @@ export function ReunionHeader({
         </div>
       </div>
       <div className='flex items-center justify-center md:justify-end gap-2 w-full md:w-auto'>
+        {isAdmin && (
+          <Button
+            variant='outline'
+            size='sm'
+            className='cursor-pointer gap-2'
+            onClick={handleToggleActive}
+          >
+            {reunion.isActive ? (
+              <>
+                <Lock className='h-4 w-4' />
+                <span className='text-xs font-medium'>Close</span>
+              </>
+            ) : (
+              <>
+                <Unlock className='h-4 w-4' />
+                <span className='text-xs font-medium'>Reopen</span>
+              </>
+            )}
+          </Button>
+        )}
         <Button
           variant='ghost'
           size='sm'

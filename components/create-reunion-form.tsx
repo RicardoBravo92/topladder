@@ -4,6 +4,7 @@ import { useUser } from '@clerk/nextjs';
 import { useState, useTransition } from 'react';
 import { createReunion } from '@/lib/actions/reunion.actions';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -52,6 +53,9 @@ export function CreateReunionForm() {
         router.push(`/reunion/${res._id}`);
       } catch (e) {
         console.error(e);
+        toast.error(
+          e instanceof Error ? e.message : 'Failed to create reunion',
+        );
       } finally {
         setLoading(false);
         setOpen(false);

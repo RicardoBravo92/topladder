@@ -8,7 +8,9 @@ import {
   FinishMatchSchema,
   LeaveQueueSchema,
   SendFriendRequestSchema,
+  SendFriendRequestByIdSchema,
   FriendRequestIdSchema,
+  KickPlayerSchema,
   SendReunionInviteSchema,
   ReunionInviteResponseSchema,
   GetFriendshipStatusesSchema,
@@ -127,8 +129,16 @@ describe('CreateGroupSchema', () => {
     ).toThrow();
   });
 
+  it('rejects duplicate player ids', () => {
+    expect(() =>
+      CreateGroupSchema.parse({ reunionId: VALID_ID, playerIds: [VALID_ID, VALID_ID] }),
+    ).toThrow(/duplicate/i);
+  });
+
   it('rejects more than 10 players', () => {
-    const ids = Array.from({ length: 11 }, () => VALID_ID);
+    const ids = Array.from({ length: 11 }, (_, i) =>
+      `507f1f77bcf86cd7994390${String(i).padStart(2, '0')}`,
+    );
     expect(() =>
       CreateGroupSchema.parse({ reunionId: VALID_ID, playerIds: ids }),
     ).toThrow();
@@ -241,5 +251,31 @@ describe('Friendship status schemas', () => {
 
   it('accepts a valid get friends payload', () => {
     expect(GetFriendsSchema.parse({ userId: VALID_ID })).toBeDefined();
+  });
+});
+
+describe('SendFriendRequestByIdSchema / KickPlayerSchema', () => {
+  it('accepts a valid Mongo ObjectId for friend request by id', () => {
+    expect(
+      SendFriendRequestByIdSchema.parse({ recipientId: VALID_ID }).recipientId,
+    ).toBe(VALID_ID);
+  });
+
+  it('rejects a non-ObjectId recipientId', () => {
+    expect(() =>
+      SendFriendRequestByIdSchema.parse({ recipientId: 'alice' }),
+    ).toThrow();
+  });
+
+  it('accepts valid kick player ids', () => {
+    expect(
+      KickPlayerSchema.parse({ reunionId: VALID_ID, targetUserId: VALID_ID }),
+    ).toEqual({ reunionId: VALID_ID, targetUserId: VALID_ID });
+  });
+
+  it('rejects malformed targetUserId when kicking', () => {
+    expect(() =>
+      KickPlayerSchema.parse({ reunionId: VALID_ID, targetUserId: 'bad-id' }),
+    ).toThrow();
   });
 });

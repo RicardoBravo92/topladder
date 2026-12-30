@@ -1,8 +1,11 @@
+import { Suspense } from 'react';
 import { currentUser } from '@clerk/nextjs/server';
 import { CreateReunionForm } from '@/components/create-reunion-form';
 import { JoinReunionForm } from '@/components/join-reunion-form';
 import { FriendsManager } from '@/components/friends-manager';
+import { MyReunionsList } from '@/components/my-reunions-list';
 import { syncUser } from '@/lib/actions/user.actions';
+import { getMyReunions } from '@/lib/actions/reunion.actions';
 import { SignInButton, SignUpButton, SignedOut, SignedIn, UserButton } from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
 import { buildClerkPayload } from '@/lib/auth';
@@ -11,8 +14,10 @@ import Image from 'next/image';
 export default async function Home() {
   const user = await currentUser();
   let dbUser = null;
+  let myReunions: Awaited<ReturnType<typeof getMyReunions>> = [];
   if (user) {
     dbUser = await syncUser(buildClerkPayload(user));
+    myReunions = await getMyReunions();
   }
 
   return (
@@ -74,10 +79,18 @@ export default async function Home() {
           <div className='grid gap-8 lg:grid-cols-3 w-full animate-rise-in'>
             <div className='lg:col-span-2 grid gap-8 md:grid-cols-2'>
               <CreateReunionForm />
-              <JoinReunionForm />
+              <Suspense fallback={null}>
+                <JoinReunionForm />
+              </Suspense>
             </div>
             {dbUser && <FriendsManager currentUser={dbUser} />}
           </div>
+          {dbUser && (
+            <MyReunionsList
+              reunions={myReunions}
+              currentUserId={dbUser._id}
+            />
+          )}
           <p className='text-sm text-muted-foreground'>
             Logged in as {user?.firstName || user?.username}
           </p>

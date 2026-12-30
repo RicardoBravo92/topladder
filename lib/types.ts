@@ -34,6 +34,26 @@ export interface MatchData {
   winner?: string;
 }
 
+export interface MatchHistoryItemDto {
+  _id: string;
+  groupAName: string;
+  groupBName: string;
+  winnerName: string | null;
+  endedAt: string | null;
+}
+
+export interface LeaderboardEntryDto {
+  groupId: string;
+  name: string;
+  wins: number;
+  losses: number;
+}
+
+export interface ReunionStatsDto {
+  history: MatchHistoryItemDto[];
+  leaderboard: LeaderboardEntryDto[];
+}
+
 export interface ReunionData {
   reunion: ReunionSummaryDto;
   bench: { players: Player[] };
@@ -79,6 +99,18 @@ export type PlayerDto = Player;
 export type UserGroupDto = UserGroup;
 export type MatchDto = MatchData;
 
+export function toPublicPlayerDto(doc: {
+  _id: { toString(): string };
+  username: string;
+  photo: string;
+}): Player {
+  return {
+    _id: doc._id.toString(),
+    username: doc.username,
+    photo: doc.photo,
+  };
+}
+
 export function toPlayerDto(doc: {
   _id: { toString(): string };
   clerkId?: string;
@@ -109,7 +141,7 @@ export function toUserGroupDto(doc: {
   return {
     _id: doc._id.toString(),
     name: doc.name,
-    members: doc.members.map(toPlayerDto),
+    members: doc.members.map(toPublicPlayerDto),
   };
 }
 

@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
-import { Users, UserMinus, UserPlus } from 'lucide-react';
+import { Users, UserMinus, UserPlus, Crown, Check } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -15,13 +15,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { useConfirm } from '@/hooks/use-confirm';
 import { kickPlayer } from '@/lib/actions/reunion.actions';
 import { createGroup } from '@/lib/actions/game.actions';
@@ -43,12 +36,24 @@ export function ReunionBench({
   refresh,
 }: ReunionBenchProps) {
   const [isPending, startTransition] = useTransition();
-  const [p1, setP1] = useState('');
-  const [p2, setP2] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const confirm = useConfirm();
 
   const isGroupMode = reunion.gameMode === 'group';
+  const requiredGroupSize = reunion.groupSize ?? 2;
+
+  const togglePlayer = (playerId: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(playerId)) {
+        return prev.filter((id) => id !== playerId);
+      }
+      if (prev.length >= requiredGroupSize) {
+        return prev;
+      }
+      return [...prev, playerId];
+    });
+  };
 
   const handleKick = async (targetUserId: string, targetName: string) => {
     const ok = await confirm({
@@ -71,13 +76,13 @@ export function ReunionBench({
   };
 
   const handleCreateGroup = () => {
-    if (!p1 || !p2 || p1 === p2) return;
+    if (selectedIds.length !== requiredGroupSize) return;
     startTransition(async () => {
       try {
-        await createGroup(reunion._id, [p1, p2]);
+        await createGroup(reunion._id, selectedIds);
         setCreateGroupOpen(false);
-        setP1('');
-        setP2('');
+        setSelectedIds([]);
+        toast.success('Group created and queued!');
         refresh();
       } catch (error: unknown) {
         const err = error as Error;
@@ -126,7 +131,15 @@ export function ReunionBench({
                       <AvatarImage src={p.photo} />
                       <AvatarFallback>{p.username[0]}</AvatarFallback>
                     </Avatar>
-                    <span className='text-sm font-medium'>{p.username}</span>
+                    <span className='text-sm font-medium flex items-center gap-1.5'>
+                      {p.username}
+                      {p._id === reunion.admin._id && (
+                        <Crown
+                          className='h-3.5 w-3.5 text-amber-500'
+                          aria-label='Admin'
+                        />
+                      )}
+                    </span>
                   </div>
                   {isAdmin && p._id !== currentUser._id && (
                     <Button
@@ -152,61 +165,69 @@ export function ReunionBench({
       </Card>
 
       {isGroupMode ? (
-        <Dialog open={createGroupOpen} onOpenChange={setCreateGroupOpen}>
+        <Dialog
+          open={createGroupOpen}
+          onOpenChange={(open) => {
+            setCreateGroupOpen(open);
+            if (!open) setSelectedIds([]);
+          }}
+        >
           <DialogTrigger asChild>
             <Button
               className='w-full bg-gradient-to-r from-primary to-accent hover:opacity-90 shadow-lg shadow-primary/20 cursor-pointer'
               disabled={isPending}
             >
-              <UserPlus className='mr-2 h-4 w-4' /> Form Group
+              <UserPlus className='mr-2 h-4 w-4' /> Form Group ({requiredGroupSize})
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create New Group</DialogTitle>
+              <DialogTitle>
+                Create New Group ({selectedIds.length}/{requiredGroupSize})
+              </DialogTitle>
             </DialogHeader>
             <div className='space-y-4 pt-4'>
-              <div className='space-y-2'>
-                <label className='text-sm font-medium'>Player 1</label>
-                <Select onValueChange={setP1} value={p1}>
-                  <SelectTrigger>
-                    <SelectValue placeholder='Select player' />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bench.players.map((p: Player) => (
-                      <SelectItem
+              <p className='text-xs text-muted-foreground'>
+                Select exactly {requiredGroupSize} players from the bench (including yourself).
+              </p>
+              <ScrollArea className='h-[240px] rounded-lg border border-border/50 p-2'>
+                <div className='space-y-2'>
+                  {bench.players.map((p: Player) => {
+                    const isSelected = selectedIds.includes(p._id);
+                    const disabled = !isSelected && selectedIds.length >= requiredGroupSize;
+                    return (
+                      <button
                         key={p._id}
-                        value={p._id}
-                        disabled={p._id === p2}
+                        type='button'
+                        onClick={() => togglePlayer(p._id)}
+                        disabled={disabled}
+                        className={`w-full flex items-center justify-between p-2 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'border-primary bg-primary/10'
+                            : 'border-border/50 hover:bg-secondary/20'
+                        }`}
                       >
-                        {p.username}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className='space-y-2'>
-                <label className='text-sm font-medium'>Player 2</label>
-                <Select onValueChange={setP2} value={p2}>
-                  <SelectTrigger>
-                    <SelectValue placeholder='Select player' />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bench.players.map((p: Player) => (
-                      <SelectItem
-                        key={p._id}
-                        value={p._id}
-                        disabled={p._id === p1}
-                      >
-                        {p.username}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                        <div className='flex items-center gap-2'>
+                          <Avatar className='h-8 w-8'>
+                            <AvatarImage src={p.photo} />
+                            <AvatarFallback>{p.username[0]}</AvatarFallback>
+                          </Avatar>
+                          <span className='text-sm font-medium'>{p.username}</span>
+                        </div>
+                        {isSelected && <Check className='h-4 w-4 text-primary' />}
+                      </button>
+                    );
+                  })}
+                  {bench.players.length === 0 && (
+                    <p className='text-center text-xs text-muted-foreground py-6'>
+                      No players on the bench.
+                    </p>
+                  )}
+                </div>
+              </ScrollArea>
               <Button
                 onClick={handleCreateGroup}
-                disabled={!p1 || !p2 || isPending}
+                disabled={selectedIds.length !== requiredGroupSize || isPending}
                 className='w-full cursor-pointer'
               >
                 Create & Queue

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Swords, Play } from 'lucide-react';
+import { useConfirm } from '@/hooks/use-confirm';
 import { startMatch, finishMatch } from '@/lib/actions/game.actions';
 import type { Player, ReunionData, MatchData } from './types';
 
@@ -24,6 +25,7 @@ export function ReunionArena({
   refresh,
 }: ReunionArenaProps) {
   const [isPending, startTransition] = useTransition();
+  const confirm = useConfirm();
   const isGroupMode = reunion.gameMode === 'group';
   const minRequired = isGroupMode ? 2 : (reunion.playersAtOnce || 2);
 
@@ -126,8 +128,14 @@ export function ReunionArena({
     });
   };
 
-  const handleFinishMatch = (winnerGroupId: string) => {
+  const handleFinishMatch = async (winnerGroupId: string, winnerName: string) => {
     if (!activeMatch) return;
+    const ok = await confirm({
+      title: 'Finish Match',
+      description: `Confirm ${winnerName} as the winner of this match?`,
+      confirmText: 'Confirm Winner',
+    });
+    if (!ok) return;
     startTransition(async () => {
       try {
         await finishMatch(activeMatch._id, winnerGroupId);
@@ -140,7 +148,7 @@ export function ReunionArena({
   };
 
   return (
-    <section id='queue-section' className='md:col-span-6 flex flex-col gap-6'>
+    <section className='flex flex-col gap-6'>
       <Card className='bg-gradient-to-br from-card/80 to-primary/5 border-primary/20 shadow-xl relative overflow-hidden min-h-[300px] flex flex-col justify-center'>
         <div className='absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent' />
         <CardHeader className='text-center pb-2'>
@@ -177,7 +185,7 @@ export function ReunionArena({
                 <Button
                   variant='default'
                   className='bg-green-500 hover:bg-green-600 shadow-lg shadow-green-500/20 cursor-pointer'
-                  onClick={() => handleFinishMatch(activeMatch.groupA._id)}
+                  onClick={() => handleFinishMatch(activeMatch.groupA._id, activeMatch.groupA.name)}
                   disabled={isPending}
                 >
                   {activeMatch.groupA.name} Wins
@@ -185,7 +193,7 @@ export function ReunionArena({
                 <Button
                   variant='default'
                   className='bg-red-500 hover:bg-red-600 shadow-lg shadow-red-500/20 cursor-pointer'
-                  onClick={() => handleFinishMatch(activeMatch.groupB._id)}
+                  onClick={() => handleFinishMatch(activeMatch.groupB._id, activeMatch.groupB.name)}
                   disabled={isPending}
                 >
                   {activeMatch.groupB.name} Wins

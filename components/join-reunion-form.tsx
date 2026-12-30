@@ -47,7 +47,8 @@ export function JoinReunionForm() {
           <Input
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder='ABC1234'
+            placeholder='ABC123'
+            maxLength={6}
             className='bg-background/50 uppercase'
           />
         </div>

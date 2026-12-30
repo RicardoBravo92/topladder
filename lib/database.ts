@@ -7,25 +7,35 @@ interface MongooseConnection {
   promise: Promise<mongoose.Connection> | null;
 }
 
-// Global scope for caching connection in development
-const cached: MongooseConnection = (global as unknown as { mongoose?: MongooseConnection }).mongoose || { conn: null, promise: null };
+const globalForMongoose = globalThis as typeof globalThis & {
+  mongoose?: MongooseConnection;
+};
 
-if (!cached) {
-  (global as unknown as { mongoose: MongooseConnection }).mongoose = cached;
-}
+const cached: MongooseConnection = globalForMongoose.mongoose ?? {
+  conn: null,
+  promise: null,
+};
+
+globalForMongoose.mongoose = cached;
 
 export const connectToDatabase = async () => {
   if (cached.conn) return cached.conn;
 
   if (!MONGODB_URI) throw new Error('MONGODB_URI is missing');
 
-  cached.promise = cached.promise || mongoose.connect(MONGODB_URI, {
-    dbName: 'topladder',
-    bufferCommands: false,
-  }).then((mongoose) => {
-    return mongoose.connection;
-  });
+  if (!cached.promise) {
+    cached.promise = mongoose
+      .connect(MONGODB_URI, {
+        dbName: 'topladder',
+        bufferCommands: false,
+      })
+      .then((m) => m.connection)
+      .catch((error) => {
+        cached.promise = null;
+        throw error;
+      });
+  }
 
   cached.conn = await cached.promise;
   return cached.conn;
-}
+};

@@ -25,12 +25,25 @@ export function createRateLimiter({ max, windowMs }: RateLimiterOptions) {
       const recent = (hits.get(key) ?? []).filter((t) => t > windowStart);
 
       if (recent.length >= max) {
+        hits.set(key, recent);
         const retryAfterMs = recent[0] + windowMs - now;
         throw new RateLimitError(Math.max(retryAfterMs, 1000));
       }
 
       recent.push(now);
       hits.set(key, recent);
+
+      if (hits.size > 1000) {
+        for (const [entryKey, timestamps] of hits) {
+          const valid = timestamps.filter((t) => t > windowStart);
+          if (valid.length === 0) {
+            hits.delete(entryKey);
+          } else {
+            hits.set(entryKey, valid);
+          }
+        }
+      }
+
       return true;
     },
 

@@ -6,7 +6,7 @@ export async function GET() {
   try {
     await connectToDatabase();
     return Response.json({ status: 'healthy' }, { status: 200 });
-  } catch (error) {
+  } catch {
     return Response.json({ status: 'unhealthy' }, { status: 503 });
   }
 }

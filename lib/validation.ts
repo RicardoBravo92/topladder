@@ -22,7 +22,13 @@ export const ReunionIdSchema = z.object({
 
 export const CreateGroupSchema = z.object({
   reunionId: mongoId,
-  playerIds: z.array(mongoId).min(1, 'At least one player required').max(10, 'Too many players'),
+  playerIds: z
+    .array(mongoId)
+    .min(1, 'At least one player required')
+    .max(10, 'Too many players')
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: 'Duplicate players are not allowed',
+    }),
 });
 
 export const StartMatchSchema = z.object({
@@ -64,4 +70,13 @@ export const GetFriendshipStatusesSchema = z.object({
 
 export const GetFriendsSchema = z.object({
   userId: mongoId,
+});
+
+export const SendFriendRequestByIdSchema = z.object({
+  recipientId: mongoId,
+});
+
+export const KickPlayerSchema = z.object({
+  reunionId: mongoId,
+  targetUserId: mongoId,
 });

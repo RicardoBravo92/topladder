@@ -48,6 +48,7 @@ export function ReunionDashboard({
     let active = true;
 
     const load = async () => {
+      if (document.visibilityState === 'hidden') return;
       try {
         const fresh = await getReunionDetails(data.reunion._id);
         if (active && fresh) setData(fresh);
@@ -56,14 +57,20 @@ export function ReunionDashboard({
       }
     };
 
-    void load();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void load();
+      }
+    };
 
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     refreshIntervalRef.current = setInterval(() => {
       void load();
     }, 3000);
 
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (refreshIntervalRef.current) {
         clearInterval(refreshIntervalRef.current);
       }
@@ -82,6 +89,7 @@ export function ReunionDashboard({
         bench={bench}
         groups={groups}
         playerIdsKey={playerIdsKey}
+        refresh={refresh}
       />
 
       <main className='grid grid-cols-1 md:grid-cols-12 gap-6 h-auto md:h-[calc(100vh-200px)]'>

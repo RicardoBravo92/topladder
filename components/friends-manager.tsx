@@ -63,22 +63,36 @@ export function FriendsManager({ currentUser }: { currentUser: Player }) {
   };
 
   const handleRespond = async (id: string, status: 'accepted' | 'rejected') => {
-    await respondToFriendRequest(id, status);
-    toast.success(status === 'accepted' ? 'Friend request accepted!' : 'Friend request rejected');
-    loadData();
+    try {
+      await respondToFriendRequest(id, status);
+      toast.success(
+        status === 'accepted'
+          ? 'Friend request accepted!'
+          : 'Friend request rejected',
+      );
+      loadData();
+    } catch (e: unknown) {
+      const error = e as Error;
+      toast.error(error.message || 'Failed to respond to friend request');
+    }
   };
 
   const handleReunionInvite = async (
     id: string,
     status: 'accepted' | 'rejected',
   ) => {
-    const reunionId = await respondToReunionInvite(id, status);
-    if (status === 'accepted' && reunionId) {
-      toast.success('Joined reunion!');
-      router.push(`/reunion/${reunionId}`);
-    } else {
-      toast.success('Invite ignored');
-      loadData();
+    try {
+      const reunionId = await respondToReunionInvite(id, status);
+      if (status === 'accepted' && reunionId) {
+        toast.success('Joined reunion!');
+        router.push(`/reunion/${reunionId}`);
+      } else {
+        toast.success('Invite ignored');
+        loadData();
+      }
+    } catch (e: unknown) {
+      const error = e as Error;
+      toast.error(error.message || 'Failed to respond to invite');
     }
   };
 

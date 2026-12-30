@@ -4,14 +4,17 @@ import { connectToDatabase } from '@/lib/database';
 import { getCurrentBackendUser } from '@/lib/auth';
 import Friend from '@/lib/models/friend.model';
 import User from '@/lib/models/user.model';
+import Reunion from '@/lib/models/reunion.model';
+import Bench from '@/lib/models/bench.model';
+import Group from '@/lib/models/group.model';
 import ReunionInvite from '@/lib/models/reunion-invite.model';
 import {
   SendFriendRequestSchema,
+  SendFriendRequestByIdSchema,
   FriendRequestIdSchema,
   SendReunionInviteSchema,
   ReunionInviteResponseSchema,
   GetFriendshipStatusesSchema,
-  GetFriendsSchema,
 } from '@/lib/validation';
 import {
   friendRequestLimiter,
@@ -39,8 +42,16 @@ export async function sendFriendRequest(recipientIdentifier: string) {
         { requester: recipient._id, recipient: backendUser._id },
       ],
     });
-    if (existing)
+    if (existing) {
+      if (existing.status === 'rejected') {
+        existing.requester = backendUser._id;
+        existing.recipient = recipient._id;
+        existing.status = 'pending';
+        await existing.save();
+        return;
+      }
       throw new Error('Friendship already exists or request pending');
+    }
 
     await Friend.create({
       requester: backendUser._id,
@@ -53,23 +64,38 @@ export async function sendFriendRequest(recipientIdentifier: string) {
 }
 
 export async function sendFriendRequestById(recipientId: string) {
-  const parsed = SendFriendRequestSchema.parse({ recipientIdentifier: recipientId });
+  const parsed = SendFriendRequestByIdSchema.parse({ recipientId });
   const backendUser = await getCurrentBackendUser();
   friendRequestLimiter.check(backendUser._id.toString());
+
+  if (parsed.recipientId === backendUser._id.toString()) {
+    throw new Error('You cannot add yourself');
+  }
 
   try {
     await connectToDatabase();
 
+    const recipient = await User.findById(parsed.recipientId).select('_id').lean();
+    if (!recipient) throw new Error('User not found');
+
     const existing = await Friend.findOne({
       $or: [
-        { requester: backendUser._id, recipient: parsed.recipientIdentifier },
-        { requester: parsed.recipientIdentifier, recipient: backendUser._id },
+        { requester: backendUser._id, recipient: parsed.recipientId },
+        { requester: parsed.recipientId, recipient: backendUser._id },
       ],
     });
-    if (existing)
+    if (existing) {
+      if (existing.status === 'rejected') {
+        existing.requester = backendUser._id;
+        existing.recipient = parsed.recipientId;
+        existing.status = 'pending';
+        await existing.save();
+        return;
+      }
       throw new Error('Friendship already exists or request pending');
+    }
 
-    await Friend.create({ requester: backendUser._id, recipient: parsed.recipientIdentifier });
+    await Friend.create({ requester: backendUser._id, recipient: parsed.recipientId });
   } catch (error) {
     console.error('Error sending friend request by ID:', error);
     throw error;
@@ -192,15 +218,41 @@ export async function sendReunionInvite(
   const currentUser = await getCurrentBackendUser();
   reunionInviteLimiter.check(currentUser._id.toString());
 
+  if (parsed.recipientId === currentUser._id.toString()) {
+    throw new Error('You cannot invite yourself');
+  }
+
   try {
     await connectToDatabase();
+
+    const [reunion, recipient, isOnBench, isInGroup] = await Promise.all([
+      Reunion.findById(parsed.reunionId).select('admin').lean(),
+      User.findById(parsed.recipientId).select('_id').lean(),
+      Bench.exists({ reunion: parsed.reunionId, players: currentUser._id }),
+      Group.exists({ reunion: parsed.reunionId, members: currentUser._id }),
+    ]);
+
+    if (!reunion) throw new Error('Reunion not found');
+    if (!recipient) throw new Error('Recipient not found');
+
+    const isAdmin = reunion.admin.toString() === currentUser._id.toString();
+    if (!isAdmin && !isOnBench && !isInGroup) {
+      throw new Error('Unauthorized: You must be in this reunion to invite others');
+    }
 
     const existing = await ReunionInvite.findOne({
       reunion: parsed.reunionId,
       recipient: parsed.recipientId,
-      status: 'pending',
     });
-    if (existing) throw new Error('Invite already pending');
+    if (existing) {
+      if (existing.status === 'pending') {
+        throw new Error('Invite already pending');
+      }
+      existing.inviter = currentUser._id;
+      existing.status = 'pending';
+      await existing.save();
+      return;
+    }
 
     await ReunionInvite.create({
       reunion: parsed.reunionId,

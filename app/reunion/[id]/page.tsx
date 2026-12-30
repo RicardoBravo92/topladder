@@ -1,9 +1,13 @@
+import { cache } from 'react';
 import { getReunionDetails, ensureUserInReunion } from '@/lib/actions/reunion.actions';
 import { syncUser } from '@/lib/actions/user.actions';
+import { buildClerkPayload } from '@/lib/auth';
 import { ReunionDashboard } from '@/components/reunion-dashboard';
 import { currentUser } from '@clerk/nextjs/server';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Metadata } from 'next';
+
+const getCachedReunionDetails = cache((id: string) => getReunionDetails(id));
 
 export async function generateMetadata({
   params,
@@ -11,7 +15,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const reunion = await getReunionDetails(id);
+  const reunion = await getCachedReunionDetails(id);
   if (!reunion) {
     return { title: 'Reunion Not Found' };
   }
@@ -30,31 +34,19 @@ export default async function ReunionPage({
   const user = await currentUser();
   if (!user) redirect('/');
 
-  // Sync user to ensure name/photo are correct
-  const syncedUser = await syncUser({
-    id: user.id,
-    email_addresses: user.emailAddresses.map((e) => ({
-      email_address: e.emailAddress,
-    })),
-    username: user.username,
-    first_name: user.firstName,
-    last_name: user.lastName,
-    image_url: user.imageUrl,
-  });
+  const syncedUser = await syncUser(buildClerkPayload(user));
+
+  const existing = await getCachedReunionDetails(id);
+  if (!existing) {
+    notFound();
+  }
 
   // Ensure the user is added to the bench if they are entering via direct link
   await ensureUserInReunion(id);
 
   const initialData = await getReunionDetails(id);
-
   if (!initialData) {
-    return (
-      <div className='flex items-center justify-center min-h-screen'>
-        <h1 className='text-2xl font-bold text-destructive'>
-          Reunion Not Found
-        </h1>
-      </div>
-    );
+    notFound();
   }
 
   return (

@@ -12,12 +12,23 @@ function getInitialTheme(): boolean {
 }
 
 export function ThemeToggle() {
-  const [isDark, setIsDark] = useState(getInitialTheme);
+  const [mounted, setMounted] = useState(false);
+  const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
+    const initial = getInitialTheme();
+    setIsDark(initial);
+    document.documentElement.classList.toggle('dark', initial);
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem('theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
+  }, [isDark, mounted]);
+
+  if (!mounted) return null;
 
   return (
     <Button

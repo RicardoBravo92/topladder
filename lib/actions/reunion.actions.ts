@@ -14,9 +14,10 @@ import {
   CreateReunionSchema,
   JoinReunionSchema,
   ReunionIdSchema,
+  KickPlayerSchema,
 } from '@/lib/validation';
 import {
-  toPlayerDto,
+  toPublicPlayerDto,
   toUserGroupDto,
   toMatchDto,
   toReunionSummaryDto,
@@ -26,6 +27,7 @@ import type {
   UserGroupDto,
   MatchDto,
   ReunionDetailsDto,
+  ReunionSummaryDto,
 } from '@/lib/types';
 import { createReunionLimiter } from '@/lib/rate-limit';
 import { randomBytes } from 'crypto';
@@ -52,17 +54,28 @@ export async function createReunion(
 
     const user = await syncUser(buildClerkPayload(clerkUser));
     createReunionLimiter.check(user._id.toString());
-    const code = generateCode();
 
-    const reunion = await Reunion.create({
-      name: parsed.name,
-      code,
-      admin: user._id,
-      gameMode: parsed.settings.gameMode,
-      groupSize: parsed.settings.groupSize ?? 2,
-      playersAtOnce: parsed.settings.playersAtOnce ?? 1,
-      playersContinue: parsed.settings.playersContinue ?? 0,
-    });
+    let reunion = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = generateCode();
+      try {
+        reunion = await Reunion.create({
+          name: parsed.name,
+          code,
+          admin: user._id,
+          gameMode: parsed.settings.gameMode,
+          groupSize: parsed.settings.groupSize ?? 2,
+          playersAtOnce: parsed.settings.playersAtOnce ?? 1,
+          playersContinue: parsed.settings.playersContinue ?? 0,
+        });
+        break;
+      } catch (err: unknown) {
+        const mongoError = err as { code?: number };
+        if (mongoError.code === 11000 && attempt < 4) continue;
+        throw err;
+      }
+    }
+    if (!reunion) throw new Error('Failed to generate unique reunion code');
 
     await Bench.create({ reunion: reunion._id, players: [user._id] });
     await Queue.create({ reunion: reunion._id, groups: [] });
@@ -118,35 +131,38 @@ export async function joinReunion(code: string) {
 export async function getReunionDetails(
   reunionId: string,
 ): Promise<ReunionDetailsDto | null> {
-  const parsed = ReunionIdSchema.parse({ reunionId });
+  const parsed = ReunionIdSchema.safeParse({ reunionId });
+  if (!parsed.success) return null;
 
   try {
     await connectToDatabase();
 
-    const reunion = await Reunion.findById(parsed.reunionId).populate('admin').lean();
+    const reunion = await Reunion.findById(parsed.data.reunionId).populate('admin').lean();
     if (!reunion) return null;
 
-    const bench = await Bench.findOne({ reunion: parsed.reunionId })
-      .populate('players')
-      .lean<{ players: PlayerDto[] } | null>();
-    const groups = await Group.find({ reunion: parsed.reunionId })
-      .populate('members')
-      .lean<UserGroupDto[]>();
-    const queue = await Queue.findOne({ reunion: parsed.reunionId })
-      .populate({ path: 'groups', populate: { path: 'members' } })
-      .lean<{ groups: UserGroupDto[] } | null>();
-    const activeMatch = await Match.findOne({
-      reunion: parsed.reunionId,
-      status: 'playing',
-    })
-      .populate({ path: 'groupA', populate: { path: 'members' } })
-      .populate({ path: 'groupB', populate: { path: 'members' } })
-      .lean<MatchDto | null>();
+    const [bench, groups, queue, activeMatch] = await Promise.all([
+      Bench.findOne({ reunion: parsed.data.reunionId })
+        .populate('players')
+        .lean<{ players: PlayerDto[] } | null>(),
+      Group.find({ reunion: parsed.data.reunionId })
+        .populate('members')
+        .lean<UserGroupDto[]>(),
+      Queue.findOne({ reunion: parsed.data.reunionId })
+        .populate({ path: 'groups', populate: { path: 'members' } })
+        .lean<{ groups: UserGroupDto[] } | null>(),
+      Match.findOne({
+        reunion: parsed.data.reunionId,
+        status: 'playing',
+      })
+        .populate({ path: 'groupA', populate: { path: 'members' } })
+        .populate({ path: 'groupB', populate: { path: 'members' } })
+        .lean<MatchDto | null>(),
+    ]);
 
     return {
       reunion: toReunionSummaryDto(reunion),
       bench: bench
-        ? { players: bench.players.map(toPlayerDto) }
+        ? { players: bench.players.map(toPublicPlayerDto) }
         : { players: [] },
       groups: groups.map(toUserGroupDto),
       queue: queue
@@ -243,7 +259,7 @@ export async function ensureUserInReunion(reunionId: string) {
 }
 
 export async function kickPlayer(reunionId: string, targetUserId: string) {
-  const parsed = ReunionIdSchema.parse({ reunionId });
+  const parsed = KickPlayerSchema.parse({ reunionId, targetUserId });
   const user = await getCurrentBackendUser();
 
   try {
@@ -254,9 +270,62 @@ export async function kickPlayer(reunionId: string, targetUserId: string) {
       throw new Error('Unauthorized: Only admins can kick players');
     }
 
-    await leaveReunionById(parsed.reunionId, targetUserId);
+    await leaveReunionById(parsed.reunionId, parsed.targetUserId);
   } catch (error) {
     console.error('Error kicking player:', error);
+    throw error;
+  }
+}
+
+export async function getMyReunions(): Promise<ReunionSummaryDto[]> {
+  const user = await getCurrentBackendUser();
+
+  try {
+    await connectToDatabase();
+
+    const [benches, groups] = await Promise.all([
+      Bench.find({ players: user._id }).select('reunion').lean(),
+      Group.find({ members: user._id }).select('reunion').lean(),
+    ]);
+
+    const memberReunionIds = [
+      ...benches.map((b) => b.reunion.toString()),
+      ...groups.map((g) => g.reunion.toString()),
+    ];
+
+    const reunions = await Reunion.find({
+      $or: [{ admin: user._id }, { _id: { $in: memberReunionIds } }],
+    })
+      .sort({ isActive: -1, createdAt: -1 })
+      .limit(20)
+      .lean();
+
+    return reunions.map(toReunionSummaryDto);
+  } catch (error) {
+    console.error('Error getting user reunions:', error);
+    return [];
+  }
+}
+
+export async function setReunionActive(reunionId: string, isActive: boolean) {
+  const parsed = ReunionIdSchema.parse({ reunionId });
+  const user = await getCurrentBackendUser();
+
+  try {
+    await connectToDatabase();
+
+    const reunion = await Reunion.findById(parsed.reunionId);
+    if (!reunion) throw new Error('Reunion not found');
+    if (reunion.admin.toString() !== user._id.toString()) {
+      throw new Error('Unauthorized: Only the admin can update reunion status');
+    }
+
+    reunion.isActive = isActive;
+    await reunion.save();
+
+    return toReunionSummaryDto(reunion.toObject());
+  } catch (error) {
+    console.error('Error updating reunion status:', error);
     throw error;
   }
 }
