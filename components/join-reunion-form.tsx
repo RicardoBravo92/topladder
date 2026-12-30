@@ -17,15 +17,23 @@ export function JoinReunionForm() {
   const [code, setCode] = useState(
     () => searchParams.get('code') ?? '',
   );
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [, startTransition] = useTransition();
 
-  const handleJoin = () => {
-    if (!user || !code) return;
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = code.trim().toUpperCase();
+    if (!user) return;
+    if (!/^[A-Z0-9]{6}$/.test(normalized)) {
+      setCodeError('Code must be 6 letters or numbers');
+      return;
+    }
+    setCodeError(null);
     setLoading(true);
     startTransition(async () => {
       try {
-        const res = await joinReunion(code.toUpperCase());
+        const res = await joinReunion(normalized);
         router.push(`/reunion/${res._id}`);
       } catch (e) {
         console.error(e);
@@ -41,25 +49,35 @@ export function JoinReunionForm() {
       <CardHeader>
         <CardTitle>Join a Reunion</CardTitle>
       </CardHeader>
-      <CardContent className='space-y-4'>
-        <div className='space-y-2'>
-          <Label>Reunion Code</Label>
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder='ABC123'
-            maxLength={6}
-            className='bg-background/50 uppercase'
-          />
-        </div>
-        <Button
-          variant='secondary'
-          onClick={handleJoin}
-          disabled={loading}
-          className='w-full cursor-pointer'
-        >
-          {loading ? 'Joining...' : 'Join Reunion'}
-        </Button>
+      <CardContent>
+        <form onSubmit={handleJoin} className='space-y-4'>
+          <div className='space-y-2'>
+            <Label htmlFor='reunion-code'>Reunion Code</Label>
+            <Input
+              id='reunion-code'
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                if (codeError) setCodeError(null);
+              }}
+              placeholder='ABC123'
+              maxLength={6}
+              aria-invalid={Boolean(codeError)}
+              className='bg-background/50 uppercase'
+            />
+            {codeError && (
+              <p className='text-xs text-destructive'>{codeError}</p>
+            )}
+          </div>
+          <Button
+            type='submit'
+            variant='secondary'
+            disabled={loading || !code.trim()}
+            className='w-full cursor-pointer'
+          >
+            {loading ? 'Joining...' : 'Join Reunion'}
+          </Button>
+        </form>
       </CardContent>
     </Card>
   );

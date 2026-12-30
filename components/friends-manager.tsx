@@ -19,7 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { UserPlus, UserCheck, UserX, Users } from 'lucide-react';
 import type { Player, FriendRequest, ReunionInvite } from '@/lib/types';
 
-export function FriendsManager({ currentUser }: { currentUser: Player }) {
+export function FriendsManager() {
   const [friends, setFriends] = useState<Player[]>([]);
   const [pending, setPending] = useState<FriendRequest[]>([]);
   const [reunionInvites, setReunionInvites] = useState<ReunionInvite[]>([]);
@@ -29,28 +29,47 @@ export function FriendsManager({ currentUser }: { currentUser: Player }) {
   const router = useRouter();
 
   const loadData = useCallback(async () => {
-    const [f, p, ri] = await Promise.all([
-      getFriends(),
-      getPendingRequests(),
-      getMyReunionInvites(),
-    ]);
-    setFriends(f);
-    setPending(p);
-    setReunionInvites(ri);
+    try {
+      const [f, p, ri] = await Promise.all([
+        getFriends(),
+        getPendingRequests(),
+        getMyReunionInvites(),
+      ]);
+      setFriends(f);
+      setPending(p);
+      setReunionInvites(ri);
+    } catch (error) {
+      console.error('Error loading friends data:', error);
+    }
   }, []);
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 10000);
-    return () => clearInterval(interval);
+    void loadData();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadData();
+      }
+    }, 10000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadData();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [loadData]);
 
-  const handleAddFriend = () => {
-    if (!contactIdentifier) return;
+  const handleAddFriend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = contactIdentifier.trim();
+    if (!trimmed) return;
     setLoading(true);
     startTransition(async () => {
       try {
-        await sendFriendRequest(contactIdentifier);
+        await sendFriendRequest(trimmed);
         toast.success('Friend request sent!');
         setContactIdentifier('');
       } catch (e: unknown) {
@@ -105,21 +124,23 @@ export function FriendsManager({ currentUser }: { currentUser: Player }) {
       </CardHeader>
       <CardContent className='space-y-6'>
         {/* Add Friend */}
-        <div className='flex gap-2'>
+        <form onSubmit={handleAddFriend} className='flex gap-2'>
           <Input
             placeholder="Friend's email or username..."
+            aria-label="Friend's email or username"
             value={contactIdentifier}
             onChange={(e) => setContactIdentifier(e.target.value)}
             className='bg-background/50'
           />
           <Button
-            onClick={handleAddFriend}
-            disabled={loading || !contactIdentifier}
+            type='submit'
+            aria-label='Send friend request'
+            disabled={loading || !contactIdentifier.trim()}
             size='icon'
           >
             <UserPlus className='h-4 w-4' />
           </Button>
-        </div>
+        </form>
 
         {/* Pending Requests */}
         {pending.length > 0 && (
@@ -151,6 +172,7 @@ export function FriendsManager({ currentUser }: { currentUser: Player }) {
                   <Button
                     size='icon'
                     variant='ghost'
+                    aria-label={`Accept friend request from ${r.requester.username}`}
                     className='h-8 w-8 text-green-500'
                     onClick={() => handleRespond(r._id, 'accepted')}
                   >
@@ -159,6 +181,7 @@ export function FriendsManager({ currentUser }: { currentUser: Player }) {
                   <Button
                     size='icon'
                     variant='ghost'
+                    aria-label={`Reject friend request from ${r.requester.username}`}
                     className='h-8 w-8 text-destructive'
                     onClick={() => handleRespond(r._id, 'rejected')}
                   >

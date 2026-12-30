@@ -96,7 +96,8 @@ export function ReunionQueue({
                       <Button
                         size='icon'
                         variant='ghost'
-                        className='h-6 w-6 text-destructive opacity-0 group-hover/queue:opacity-100 transition-opacity'
+                        aria-label={`Remove ${g.name} from queue`}
+                        className='h-6 w-6 text-destructive md:opacity-0 md:group-hover/queue:opacity-100 md:focus-visible:opacity-100 transition-opacity'
                         onClick={() => handleLeaveQueue(g._id)}
                         title='Leave Queue'
                         disabled={isPending}

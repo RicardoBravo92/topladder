@@ -83,7 +83,7 @@ export default async function Home() {
                 <JoinReunionForm />
               </Suspense>
             </div>
-            {dbUser && <FriendsManager currentUser={dbUser} />}
+            {dbUser && <FriendsManager />}
           </div>
           {dbUser && (
             <MyReunionsList

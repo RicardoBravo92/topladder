@@ -145,7 +145,8 @@ export function ReunionBench({
                     <Button
                       size='icon'
                       variant='ghost'
-                      className='h-7 w-7 text-destructive opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer'
+                      aria-label={`Kick ${p.username}`}
+                      className='h-7 w-7 text-destructive md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 transition-opacity cursor-pointer'
                       onClick={() => handleKick(p._id, p.username)}
                       disabled={isPending}
                     >
@@ -199,6 +200,7 @@ export function ReunionBench({
                       <button
                         key={p._id}
                         type='button'
+                        aria-pressed={isSelected}
                         onClick={() => togglePlayer(p._id)}
                         disabled={disabled}
                         className={`w-full flex items-center justify-between p-2 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${

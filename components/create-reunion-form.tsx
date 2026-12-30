@@ -23,6 +23,7 @@ export function CreateReunionForm() {
   const { user } = useUser();
   const router = useRouter();
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [gameMode, setGameMode] = useState<'individual' | 'group'>(
     'individual',
@@ -33,8 +34,19 @@ export function CreateReunionForm() {
   const [loading, setLoading] = useState(false);
   const [, startTransition] = useTransition();
 
-  const handleCreate = () => {
-    if (!user || !name) return;
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!user) return;
+    if (!trimmed) {
+      setNameError('Reunion name is required');
+      return;
+    }
+    if (trimmed.length > 50) {
+      setNameError('Name must be 50 characters or fewer');
+      return;
+    }
+    setNameError(null);
     setOpen(true);
   };
 
@@ -68,23 +80,34 @@ export function CreateReunionForm() {
       <CardHeader>
         <CardTitle>Create a Reunion</CardTitle>
       </CardHeader>
-      <CardContent className='space-y-4'>
-        <div className='space-y-2'>
-          <Label>Reunion Name</Label>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder='Friday Night Hoops'
-            className='bg-background/50'
-          />
-        </div>
-        <Button
-          onClick={handleCreate}
-          disabled={loading || !name}
-          className='w-full cursor-pointer'
-        >
-          {loading ? 'Creating...' : 'Create Reunion'}
-        </Button>
+      <CardContent>
+        <form onSubmit={handleCreate} className='space-y-4'>
+          <div className='space-y-2'>
+            <Label htmlFor='reunion-name'>Reunion Name</Label>
+            <Input
+              id='reunion-name'
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (nameError) setNameError(null);
+              }}
+              placeholder='Friday Night Hoops'
+              maxLength={50}
+              aria-invalid={Boolean(nameError)}
+              className='bg-background/50'
+            />
+            {nameError && (
+              <p className='text-xs text-destructive'>{nameError}</p>
+            )}
+          </div>
+          <Button
+            type='submit'
+            disabled={loading || !name.trim()}
+            className='w-full cursor-pointer'
+          >
+            {loading ? 'Creating...' : 'Create Reunion'}
+          </Button>
+        </form>
 
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className='max-w-xl'>
